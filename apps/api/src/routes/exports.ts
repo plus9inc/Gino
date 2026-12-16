@@ -17,6 +17,12 @@ export function exportRoutes(service: ExportService) {
       validate("json", ExportRequestSchema),
       async (c) => {
         const result = await service.export(c.req.valid("json"));
+        if ("zip" in result) {
+          return c.body(new Uint8Array(result.zip), 200, {
+            "content-type": result.mimeType,
+            "content-disposition": `attachment; filename="${result.filename}"`,
+          });
+        }
         const { download } = c.req.valid("query");
         if (download === "1" || download === "true") {
           return c.body(result.content, 200, {

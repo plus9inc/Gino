@@ -50,3 +50,24 @@ export function diffContents(
     stats: countChanges(fromText, toText),
   };
 }
+
+/** A bounded line diff for imported files, with a whole-file hunk for large edits. */
+export function diffBundleText(path: string, before: string | undefined, after: string | undefined): string {
+  const oldName = before === undefined ? "/dev/null" : `a/${path}`;
+  const newName = after === undefined ? "/dev/null" : `b/${path}`;
+  const oldLines = before?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const newLines = after?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  if (oldLines.length + newLines.length <= 20_000) {
+    const patch = createTwoFilesPatch(oldName, newName, before ?? "", after ?? "", "", "", {
+      context: 3,
+      maxEditLength: 500,
+    });
+    if (patch) return patch.replace(/^=+\n/, "");
+  }
+
+  const formatLines = (prefix: string, lines: string[]) => lines.map((line) =>
+    line.endsWith("\n") ? prefix + line : `${prefix}${line}\n\\ No newline at end of file\n`).join("");
+  return `--- ${oldName}\n+++ ${newName}\n` +
+    `@@ -${oldLines.length ? 1 : 0},${oldLines.length} +${newLines.length ? 1 : 0},${newLines.length} @@\n` +
+    formatLines("-", oldLines) + formatLines("+", newLines);
+}

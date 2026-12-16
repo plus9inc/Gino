@@ -9,6 +9,7 @@ export interface ExportItem {
   status: Status;
   version: string;
   content: InstructionContent;
+  bundle?: ExportFile[];
 }
 
 export interface ExportInput {
@@ -19,13 +20,21 @@ export interface ExportInput {
   generatedAt?: Date;
 }
 
-/**
- * Canonical Instruction → 各AI向け形式 への変換器 (設計書 §17)。
- * MVPでは MarkdownExporter のみ。OpenAI Skill / CLAUDE.md / Cursor Rules / AGENTS.md は
- * 必要性が確認できたらこのインターフェースを実装して追加する。
- */
+export interface ExportFile {
+  path: string;
+  content: string | Uint8Array;
+  mode: number;
+}
+
+export interface FileExportResult {
+  format: ExportFormat;
+  filename: string;
+  mimeType: string;
+  files: ExportFile[];
+}
+
 export interface Exporter {
   readonly format: ExportFormat;
   readonly label: string;
-  export(input: ExportInput): ExportResult;
+  export(input: ExportInput): ExportResult | FileExportResult;
 }

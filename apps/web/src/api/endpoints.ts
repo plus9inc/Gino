@@ -1,9 +1,11 @@
 import type {
+  BundleInfo,
   CreateInstructionInput,
   CreateProjectInput,
   CreateVersionInput,
   Dashboard,
   DiffResult,
+  ExportFormat,
   ExportRequest,
   ExportResult,
   InstructionDetail,
@@ -13,12 +15,28 @@ import type {
   ProjectInstruction,
   ProjectInstructionLinkInput,
   ProjectSummary,
+  SkillImportPreview,
   UpdateInstructionInput,
   UpdateProjectInput,
 } from "@air/schema";
-import { api, qs } from "./client";
+import { API_BASE_PATH } from "@air/shared";
+import { api, apiResponse, qs } from "./client";
+
+const bundlePath = (id: string, version: string) => `/instructions/${id}/versions/${encodeURIComponent(version)}/bundle`;
 
 export const endpoints = {
+  importSkill: ({ file, version, changeSummary, dryRun }: {
+    file: File; version?: string; changeSummary?: string; dryRun?: boolean;
+  }) => {
+    const form = new FormData();
+    form.set("file", file);
+    if (version) form.set("version", version);
+    if (changeSummary) form.set("changeSummary", changeSummary);
+    return api<SkillImportPreview>("POST", `/imports/skill${dryRun ? "?dryRun=1" : ""}`, form);
+  },
+  bundleInfo: (id: string, version: string) => api<BundleInfo | null>("GET", `${bundlePath(id, version)}?manifest=1`),
+  bundleUrl: (id: string, version: string) => `${API_BASE_PATH}${bundlePath(id, version)}`,
+
   dashboard: () => api<Dashboard>("GET", "/dashboard"),
 
   listInstructions: (q: InstructionListQuery) => api<InstructionDetail[]>("GET", `/instructions${qs({ ...q })}`),
@@ -45,6 +63,7 @@ export const endpoints = {
   unlinkProjectInstruction: (id: string, instructionId: string) =>
     api<void>("DELETE", `/projects/${id}/instructions/${instructionId}`),
 
-  exportFormats: () => api<Array<{ format: string; label: string }>>("GET", "/exports/formats"),
+  exportFormats: () => api<Array<{ format: ExportFormat; label: string }>>("GET", "/exports/formats"),
+  exportZip: (input: ExportRequest) => apiResponse("POST", "/exports", { ...input, format: "claude-skill" }),
   export: (input: ExportRequest) => api<ExportResult>("POST", "/exports", input),
 };

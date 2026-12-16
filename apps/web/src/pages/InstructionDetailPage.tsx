@@ -11,10 +11,11 @@ import { notifyError, notifySuccess } from "../components/notify";
 import { ExportPreview } from "../features/export/ExportPreview";
 import { ActivationView } from "../features/instruction/ActivationView";
 import { InstructionProjects } from "../features/instruction/InstructionProjects";
+import { VersionBundle } from "../features/instruction/VersionBundle";
 import { VersionList } from "../features/instruction/VersionList";
 import { keys, useDeleteMutation, useInstruction, useInvalidatingMutation } from "../hooks/queries";
 
-const TABS = ["overview", "activation", "instructions", "versions", "projects", "export"] as const;
+const TABS = ["overview", "activation", "instructions", "versions", "bundle", "projects", "export"] as const;
 
 export function InstructionDetailPage() {
   const { id = "" } = useParams();
@@ -99,6 +100,7 @@ function Detail({ instruction: i }: { instruction: InstructionDetail }) {
           <Tabs.Tab value="activation">Activation</Tabs.Tab>
           <Tabs.Tab value="instructions">Instructions</Tabs.Tab>
           <Tabs.Tab value="versions">Versions</Tabs.Tab>
+          <Tabs.Tab value="bundle">Bundle</Tabs.Tab>
           <Tabs.Tab value="projects" rightSection={i.projects.length ? <Badge size="xs">{i.projects.length}</Badge> : null}>
             Projects
           </Tabs.Tab>
@@ -153,6 +155,10 @@ function Detail({ instruction: i }: { instruction: InstructionDetail }) {
 
           <Tabs.Panel value="versions">
             <VersionList instructionId={i.id} currentVersionId={i.currentVersionId} />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="bundle">
+            {tab === "bundle" && <VersionBundle instructionId={i.id} currentVersion={i.currentVersion?.version} />}
           </Tabs.Panel>
 
           <Tabs.Panel value="projects">

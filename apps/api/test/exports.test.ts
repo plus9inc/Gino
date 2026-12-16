@@ -8,7 +8,10 @@ const mk = async (name: string, scope: string, instructions: string[] = []) =>
 
 describe("exports API", () => {
   it("lists formats", async () => {
-    expect((await request("GET", "/exports/formats")).json).toEqual([{ format: "markdown", label: "Generic Markdown" }]);
+    expect((await request("GET", "/exports/formats")).json).toEqual([
+      { format: "markdown", label: "Generic Markdown" },
+      { format: "claude-skill", label: "Claude Skill (zip)" },
+    ]);
   });
 
   it("exports selected instructions as markdown", async () => {

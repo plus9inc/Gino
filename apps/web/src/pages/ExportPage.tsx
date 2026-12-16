@@ -1,11 +1,12 @@
-import { Card, Grid, MultiSelect, SegmentedControl, Select, Stack, Text, Title } from "@mantine/core";
-import type { ExportRequest } from "@air/schema";
+import { Card, Grid, MultiSelect, SegmentedControl, Select, Stack, Title } from "@mantine/core";
+import type { ExportFormat, ExportRequest } from "@air/schema";
 import { useMemo, useState } from "react";
 import { ExportPreview } from "../features/export/ExportPreview";
 import { useInstructions, useProjects } from "../hooks/queries";
 
 export function ExportPage() {
   const [mode, setMode] = useState<"instructions" | "project">("project");
+  const [format, setFormat] = useState<ExportFormat>("markdown");
   const [instructionIds, setInstructionIds] = useState<string[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const instructions = useInstructions();
@@ -14,9 +15,9 @@ export function ExportPage() {
   const request = useMemo<ExportRequest>(
     () =>
       mode === "project"
-        ? { projectId: projectId ?? undefined, format: "markdown" }
-        : { instructionIds, format: "markdown" },
-    [mode, projectId, instructionIds],
+        ? { projectId: projectId ?? undefined, format }
+        : { instructionIds, format },
+    [mode, projectId, instructionIds, format],
   );
   const enabled = mode === "project" ? Boolean(projectId) : instructionIds.length > 0;
 
@@ -54,11 +55,16 @@ export function ExportPage() {
                   onChange={setInstructionIds}
                 />
               )}
-              <Select label="Format" data={[{ value: "markdown", label: "Generic Markdown" }]} value="markdown" readOnly />
-              <Text size="xs" c="dimmed">
-                CanonicalなInstructionから出力します。OpenAI Skill / CLAUDE.md / Cursor Rules / AGENTS.md
-                は Phase 4 で追加予定です。
-              </Text>
+              <Select
+                label="Format"
+                data={[
+                  { value: "markdown", label: "Generic Markdown" },
+                  { value: "claude-skill", label: "Claude Skill (zip)" },
+                ]}
+                value={format}
+                onChange={(value) => setFormat(value === "claude-skill" ? value : "markdown")}
+                allowDeselect={false}
+              />
             </Stack>
           </Card>
         </Grid.Col>

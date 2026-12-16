@@ -950,6 +950,8 @@ Cursor Rules Export
 AGENTS.md Export
 ```
 
+※ Claude Skill (SKILL.md + 添付ファイル) の Export は、必要性が確認されたため §36 で前倒しする。
+
 ---
 
 # 31. 将来的なAI処理
@@ -1093,3 +1095,191 @@ AI Configuration Registry
 ```
 
 へ発展させる余地を残す。
+
+---
+
+# 36. Skill Bundle と Claude Skill Export (Phase 1.5)
+
+> Status: Accepted (2026-12-16)
+> 背景: 実際に `pr-diagram` skill (SKILL.md + `scripts/` + `assets/`) を Registry で管理しようとした際、
+> 本文以外のファイルを保持できず、SKILL.md 形式で書き出せないことが不便として記録された (§34 のサイクル)。
+> そのため §30 (Phase 4) の「Claude向けExport」のうち Skill 部分と、添付ファイル管理を前倒しで実装する。
+> Phase 2 / 3 は従来どおり必要性が確認できるまで着手しない。
+
+## 36.1 方針
+
+- SKILL.md は **Export Format** として扱う (§1 / README の「Markdown は正本ではない」方針を維持)。
+  SKILL.md の本文・メタデータは従来どおり `instructions` / `instruction_versions.content` に構造化して保存し、
+  Export 時に生成する。
+- SKILL.md 以外のファイル (`scripts/`, `assets/` など) を **Bundle** と呼ぶ。
+- Bundle は **zip のまま API サーバーのファイルシステムに保存** する (開発時はローカルディレクトリ)。
+  DB には zip の参照とファイル一覧 (manifest) のみ持つ。
+  S3 等のオブジェクトストレージは必要になるまで導入しない。ただし差し替えられるよう Storage を interface で抽象化する。
+- Bundle は Version に紐づく。Bundle が変われば新 Version になる (本文変更と同じ扱い)。
+- アップロードされたスクリプトは **保存するだけで絶対に実行しない**。
+
+## 36.2 フロー
+
+```text
+Import (Upload)
+  skill.zip ──▶ 検証 (§36.6) ──▶ SKILL.md を parse ──▶ instruction / version (DB)
+                                   └ それ以外のファイル ──▶ Bundle zip を正規化して保存 (Storage)
+                                                           └ manifest ──▶ DB
+
+Export (Download)
+  instruction / version ──▶ ClaudeSkillExporter ──▶ SKILL.md 生成
+  Bundle zip (Storage)  ────────────────────────────▶ 同梱
+                                                       └▶ <name>.zip (<name>/SKILL.md, <name>/scripts/..., ...)
+```
+
+## 36.3 SKILL.md との対応
+
+Import 時:
+
+| SKILL.md | Registry |
+| --- | --- |
+| frontmatter `name` | `instructions.name` (既存の slug ルールで検証) |
+| frontmatter `description` | `instructions.description` |
+| frontmatter のその他のキー (`allowed-tools` 等) | `content.skill.frontmatter` (順序を保持して保存) |
+| 本文 (frontmatter 以降の Markdown) | `content.body` (無加工で保存) |
+| — | `display_name` は `name` から生成 (UIで変更可) |
+| — | `activation` / `instructions` / `tags` は空。UIで後から入力 |
+
+Export 時は frontmatter を `name` → `description` → その他のキー (保存時の順) で出力し、本文に `content.body` を出力する。
+`activation` / `instructions` / `tags` は SKILL.md には出力しない (Claude Skill は `description` で起動判定するため)。
+
+**Round-trip 要件**: Import した SKILL.md をそのまま Export した場合、内容が一致すること
+(改行コード・末尾改行の正規化のみ許容)。テストで保証する。
+
+`content` の拡張 (Zod / JSONB):
+
+```json
+{
+  "activation": { "...": "既存" },
+  "instructions": [],
+  "body": "...",
+  "tags": [],
+  "skill": {
+    "frontmatter": { "allowed-tools": "Bash, Read" }
+  }
+}
+```
+
+`skill` は任意項目。既存データは無変更で動作すること。
+
+## 36.4 Storage
+
+```text
+BundleStorage (interface)
+├── LocalBundleStorage   ← 今回実装
+└── (S3BundleStorage)    ← 必要になったら
+```
+
+- 保存先: 環境変数 `BUNDLE_STORAGE_DIR` (既定: `apps/api/storage/bundles`)。`.gitignore` に追加する。
+- 保存キー: 正規化した zip の **sha256** (`<sha256>.zip`)。同一内容は1ファイルに重複排除される。
+- 正規化: Import した zip から SKILL.md・ディレクトリエントリ・無視対象 (§36.6) を除き、
+  パス順にソートし、タイムスタンプを固定して再zip する。これにより内容が同じなら sha256 も同じになる。
+- **Unix のファイルモード (実行権限) を保持する**。`scripts/render.sh` (755) が Export 後も実行可能であること。
+  ただしモードは **0o755 (所有者の実行ビットあり) / 0o644 (なし) に正規化** し、
+  setuid / setgid / sticky や過剰な書き込み権限は保存・Export に持ち込まない。
+- 保存は一時ファイルに書いてから rename する (書き込み途中のファイルを参照させない)。
+- 参照されなくなった zip の削除 (GC) は今回は行わない。必要になったら追加する。
+
+## 36.5 Database
+
+## instruction_version_bundles
+
+```text
+version_id      (PK, FK → instruction_versions.id, on delete cascade)
+storage_key     (sha256)
+size            (zip のバイト数)
+manifest        (JSONB)
+created_at
+```
+
+`manifest` の例:
+
+```json
+[
+  { "path": "scripts/render.sh", "size": 1087, "sha256": "...", "mode": 493 },
+  { "path": "assets/common.css", "size": 2617, "sha256": "...", "mode": 420 }
+]
+```
+
+Bundle を持たない Version は行が存在しない (従来の Instruction と同じ)。
+新 Version 作成時に Bundle を差し替えなければ、前 Version の `storage_key` / `manifest` を引き継ぐ。
+
+## 36.6 Import の検証 (セキュリティ)
+
+zip は信頼できない入力として扱う。
+
+- 上限: アップロード 10 MB / 展開後合計 50 MB / ファイル数 500 / 1ファイル 5 MB。
+  展開しながらサイズを数え、上限を超えた時点で中止する (zip bomb 対策)。
+- パス: 絶対パス・`..` を含むパス・バックスラッシュ・NUL を含むパスは拒否 (Zip Slip 対策)。
+- シンボリックリンク・デバイスファイル等、通常ファイル/ディレクトリ以外のエントリは拒否。
+- 無視して取り込まない: `__MACOSX/`, `.DS_Store`, `.git/`。
+- ルート: すべてのエントリが単一のトップフォルダ (`pr-diagram/...`) 配下ならそれを剥がす。
+  剥がした後のルートに `SKILL.md` が無ければ拒否。
+- SKILL.md の frontmatter が parse できない、または `name` / `description` が無い場合は拒否。
+- エラーは「どのファイルの何が問題か」を返す。
+
+## 36.7 API
+
+```text
+POST /imports/skill                    multipart/form-data: file=<zip>
+     ?dryRun=1                         保存せず、parse 結果 (メタデータ・manifest・警告) を返す
+     form: version, changeSummary      同名 Instruction が存在する場合は新 Version として追加
+                                       (version 必須。存在しなければ新規作成、既定 1.0.0)
+
+GET  /instructions/{id}/versions/{version}/bundle
+                                       Bundle zip (SKILL.md を含まない) をダウンロード
+     ?manifest=1                       zip ではなく manifest (JSON) を返す (詳細画面のファイル一覧用)
+
+POST /exports  { format: "claude-skill", instructionIds | projectId }
+                                       application/zip を返す
+                                       1件: <name>.zip  (<name>/SKILL.md, <name>/scripts/...)
+                                       複数: skills.zip (<name>/... をフォルダごとに格納)
+```
+
+- `ExportFormat` に `claude-skill` を追加する。
+- 現行の `ExportResult.content: string` はテキスト前提のため、Exporter は
+  「出力ファイルの一覧 (`path`, `content: string | Uint8Array`, `mode`)」を返せるよう拡張し、
+  zip 化は export-service 側で行う。`MarkdownExporter` の挙動・既存APIのレスポンスは変えない。
+- Exporter は Bundle の中身を直接読まず、service から渡されたファイル一覧を受け取る (package を I/O から独立させる)。
+
+## 36.8 Diff
+
+Version Diff に **Bundle セクション** を追加する。
+
+- manifest 同士を比較し、ファイル単位で added / removed / modified / mode-changed を出す。
+- テキストファイル (UTF-8 として decode でき、256 KB 以下) は Unified Diff を出す。それ以外は sha256 とサイズのみ。
+
+## 36.9 UI
+
+- Instruction 一覧に「Skill を Import」ボタン。zip 選択 → dryRun のプレビュー
+  (name / description / ファイル一覧 / 警告 / 新規か新Versionか) → 確定。
+- Instruction 詳細に Bundle のファイル一覧 (path / size / mode) と、Version ごとの Bundle ダウンロード。
+- Export 画面の形式選択に「Claude Skill (zip)」を追加。
+
+## 36.10 完了条件
+
+```text
+pr-diagram の zip を Import できる
+
+Version 履歴と Bundle の Diff を確認できる
+
+Claude Skill 形式の zip で Export でき、
+展開すると元の SKILL.md / scripts / assets と内容・実行権限が一致する
+
+既存の Markdown Export と既存テストが壊れていない
+```
+
+## 36.11 今回やらないこと
+
+```text
+ローカル skill ディレクトリへの直接同期 (pnpm skill:pull 等の CLI)
+S3 等のオブジェクトストレージ
+未参照 Bundle の GC
+UI 上でのファイル個別編集 (差し替えは zip の再 Import で行う)
+OpenAI Skill / CLAUDE.md / Cursor / AGENTS.md の Export
+```

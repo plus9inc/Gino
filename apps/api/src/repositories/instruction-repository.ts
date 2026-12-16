@@ -1,7 +1,8 @@
 import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { InstructionContent, InstructionDetail, InstructionListQuery, Scope, Status } from "@air/schema";
 import type { Database } from "../db/client";
-import { instructionVersions, instructions, projectInstructions } from "../db/schema";
+import type { BundleReference } from "../bundles/storage";
+import { instructionVersionBundles, instructionVersions, instructions, projectInstructions } from "../db/schema";
 import { toInstructionDetail, toVersion } from "./serialize";
 
 const withRelations = {
@@ -20,6 +21,12 @@ export interface InstructionMetaRow {
 /** Transaction内でも同じ操作ができるよう、Database互換の型を受け付ける */
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Executor = Database | Tx;
+
+interface VersionInput {
+  version: string;
+  content: InstructionContent;
+  changeSummary: string;
+}
 
 export class InstructionRepository {
   constructor(private readonly db: Database) {}
@@ -62,6 +69,19 @@ export class InstructionRepository {
     return row ? toInstructionDetail(row) : null;
   }
 
+  async findByName(name: string) {
+    return this.db.query.instructions.findFirst({ where: eq(instructions.name, name) });
+  }
+
+  async findBundle(versionId: string, ex: Executor = this.db): Promise<BundleReference | undefined> {
+    const [bundle] = await ex.select({
+      storageKey: instructionVersionBundles.storageKey,
+      size: instructionVersionBundles.size,
+      manifest: instructionVersionBundles.manifest,
+    }).from(instructionVersionBundles).where(eq(instructionVersionBundles.versionId, versionId));
+    return bundle;
+  }
+
   async findManyByIds(ids: string[]): Promise<InstructionDetail[]> {
     if (ids.length === 0) return [];
     const rows = await this.db.query.instructions.findMany({
@@ -73,12 +93,13 @@ export class InstructionRepository {
 
   async create(
     meta: InstructionMetaRow,
-    initial: { version: string; content: InstructionContent; changeSummary: string },
+    initial: VersionInput,
+    bundle?: BundleReference,
   ): Promise<InstructionDetail> {
     return this.db.transaction(async (tx) => {
       const [created] = await tx.insert(instructions).values(meta).returning({ id: instructions.id });
       const id = created!.id;
-      await this.insertVersion(tx, id, initial);
+      await this.insertVersion(tx, id, initial, bundle);
       return (await this.findById(id, tx))!;
     });
   }
@@ -115,19 +136,41 @@ export class InstructionRepository {
     return row ? toVersion(row) : null;
   }
 
-  async createVersion(instructionId: string, input: { version: string; content: InstructionContent; changeSummary: string }) {
-    return this.db.transaction(async (tx) => this.insertVersion(tx, instructionId, input));
+  async createVersion(
+    instructionId: string,
+    input: VersionInput,
+    replacement?: { bundle?: BundleReference; name: string; description: string },
+  ) {
+    return this.db.transaction(async (tx) => {
+      // Serialize changes to currentVersionId so concurrent versions inherit the latest committed bundle.
+      const [current] = await tx.select({
+        id: instructions.currentVersionId,
+        name: instructions.name,
+      }).from(instructions).where(eq(instructions.id, instructionId)).for("update");
+      if (!current || (replacement && replacement.name !== current.name)) return null;
+      const bundle = replacement
+        ? replacement.bundle
+        : current.id ? await this.findBundle(current.id, tx) : undefined;
+      if (replacement) {
+        await tx.update(instructions).set({ description: replacement.description }).where(eq(instructions.id, instructionId));
+      }
+      return this.insertVersion(tx, instructionId, input, bundle);
+    });
   }
 
   private async insertVersion(
     tx: Executor,
     instructionId: string,
-    input: { version: string; content: InstructionContent; changeSummary: string },
+    input: VersionInput,
+    bundle?: BundleReference,
   ) {
     const [row] = await tx
       .insert(instructionVersions)
       .values({ instructionId, ...input })
       .returning();
+    if (bundle) {
+      await tx.insert(instructionVersionBundles).values({ versionId: row!.id, ...bundle });
+    }
     await tx
       .update(instructions)
       .set({ currentVersionId: row!.id, updatedAt: new Date() })

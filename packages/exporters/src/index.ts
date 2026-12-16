@@ -1,18 +1,22 @@
 import type { ExportFormat } from "@air/schema";
+import { ClaudeSkillExporter } from "./claude-skill";
 import { MarkdownExporter } from "./markdown";
 import type { Exporter } from "./types";
 
 export * from "./types";
 export { MarkdownExporter, renderItem } from "./markdown";
 
-const registry = new Map<ExportFormat, Exporter>([["markdown", new MarkdownExporter()]]);
+export { ClaudeSkillExporter, parseSkillMarkdown } from "./claude-skill";
 
-export function getExporter(format: ExportFormat): Exporter {
-  const exporter = registry.get(format);
-  if (!exporter) throw new Error(`Unsupported export format: ${format}`);
-  return exporter;
+const registry = {
+  markdown: new MarkdownExporter(),
+  "claude-skill": new ClaudeSkillExporter(),
+} satisfies Record<ExportFormat, Exporter>;
+
+export function getExporter<Format extends ExportFormat>(format: Format): (typeof registry)[Format] {
+  return registry[format];
 }
 
 export function listExporters(): Array<{ format: ExportFormat; label: string }> {
-  return [...registry.values()].map((e) => ({ format: e.format, label: e.label }));
+  return Object.values(registry).map((e) => ({ format: e.format, label: e.label }));
 }

@@ -10,7 +10,7 @@ export const STATUSES = ["draft", "review", "published", "deprecated", "archived
 export const StatusSchema = z.enum(STATUSES);
 export type Status = z.infer<typeof StatusSchema>;
 
-/** Export Format (設計書 §16)。MVPはmarkdownのみ。 */
-export const EXPORT_FORMATS = ["markdown"] as const;
+/** Export Format (設計書 §16, §36) */
+export const EXPORT_FORMATS = ["markdown", "claude-skill"] as const;
 export const ExportFormatSchema = z.enum(EXPORT_FORMATS);
 export type ExportFormat = z.infer<typeof ExportFormatSchema>;

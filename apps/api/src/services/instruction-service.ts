@@ -9,11 +9,16 @@ import {
   type UpdateInstructionInput,
 } from "@air/schema";
 import { compareSemver, diffContents, metaSection } from "@air/domain";
+import { diffBundles } from "../bundles/diff";
+import type { BundleStorage } from "../bundles/storage";
 import { conflict, isUniqueViolation, notFound } from "../errors";
 import type { InstructionRepository } from "../repositories/instruction-repository";
 
 export class InstructionService {
-  constructor(private readonly repo: InstructionRepository) {}
+  constructor(
+    private readonly repo: InstructionRepository,
+    private readonly storage: BundleStorage,
+  ) {}
 
   list(query: InstructionListQuery) {
     return this.repo.list(query);
@@ -72,16 +77,38 @@ export class InstructionService {
     const parsed = CreateVersionInputSchema.parse(input);
     await this.get(id);
     try {
-      return await this.repo.createVersion(id, parsed);
+      const version = await this.repo.createVersion(id, parsed);
+      if (!version) throw notFound("Instruction");
+      return version;
     } catch (err) {
       if (isUniqueViolation(err)) throw conflict(`Version ${parsed.version} already exists`);
       throw err;
     }
   }
 
+  async bundleInfo(id: string, version: string) {
+    const row = await this.getVersion(id, version);
+    const bundle = await this.repo.findBundle(row.id);
+    return bundle ? { size: bundle.size, manifest: bundle.manifest } : null;
+  }
+
+  async downloadBundle(id: string, version: string) {
+    const instruction = await this.get(id);
+    const row = await this.getVersion(id, version);
+    const bundle = await this.repo.findBundle(row.id);
+    if (!bundle) throw notFound("Bundle");
+    return {
+      content: await this.storage.get(bundle.storageKey),
+      filename: `${instruction.name}-${row.version}-bundle.zip`,
+    };
+  }
+
   async diff(id: string, from: string, to: string): Promise<DiffResult & { meta: string }> {
     const instruction = await this.get(id);
     const [a, b] = await Promise.all([this.getVersion(id, from), this.getVersion(id, to)]);
-    return { ...diffContents(a, b), meta: metaSection(instruction) };
+    const result = { ...diffContents(a, b), meta: metaSection(instruction) };
+    const [before, after] = await Promise.all([this.repo.findBundle(a.id), this.repo.findBundle(b.id)]);
+    if (!before && !after) return result;
+    return { ...result, bundle: await diffBundles(this.storage, before, after) };
   }
 }

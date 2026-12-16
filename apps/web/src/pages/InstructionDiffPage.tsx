@@ -1,4 +1,5 @@
-import { Anchor, Badge, Card, Group, SegmentedControl, Select, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Badge, Card, Code, Group, SegmentedControl, Select, Stack, Text, Title } from "@mantine/core";
+import type { BundleFile } from "@air/schema";
 import { IconArrowRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -12,6 +13,15 @@ const SECTION_LABELS: Record<string, string> = {
   body: "Body Diff",
   tags: "Tag Diff",
 };
+
+function BundleMetadata({ label, file }: { label: string; file: BundleFile }) {
+  return (
+    <Text size="xs" style={{ overflowWrap: "anywhere" }}>
+      {label} · {file.size.toLocaleString()} B · mode {file.mode.toString(8).padStart(4, "0")} · SHA-256{" "}
+      <Code>{file.sha256}</Code>
+    </Text>
+  );
+}
 
 export function InstructionDiffPage() {
   const { id = "" } = useParams();
@@ -86,6 +96,25 @@ export function InstructionDiffPage() {
                     {s.changed && <DiffView unified={s.unified} />}
                   </Card>
                 ))
+              )}
+              {d.bundle && (
+                <Card withBorder>
+                  <Stack>
+                    <Title order={5}>Bundle</Title>
+                    {!d.bundle.length && <Text size="sm" c="dimmed">変更なし</Text>}
+                    {d.bundle.map((file) => (
+                      <Stack key={file.path} gap={4}>
+                        <Group gap="xs">
+                          <Code>{file.path}</Code>
+                          {file.changes.map((change) => <Badge key={change} variant="light">{change}</Badge>)}
+                        </Group>
+                        {file.before && <BundleMetadata label="Before" file={file.before} />}
+                        {file.after && <BundleMetadata label="After" file={file.after} />}
+                        {file.unified && <DiffView unified={file.unified} />}
+                      </Stack>
+                    ))}
+                  </Stack>
+                </Card>
               )}
             </Stack>
           )}
