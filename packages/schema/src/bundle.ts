@@ -4,7 +4,7 @@ export const BundleFileSchema = z.object({
   path: z.string(),
   size: z.number().int().nonnegative(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  mode: z.number().int().min(0).max(0o7777),
+  mode: z.number().int().min(0).max(0o777),
 });
 export type BundleFile = z.infer<typeof BundleFileSchema>;
 

@@ -73,7 +73,7 @@ describe("skill bundle import/export", () => {
   });
 
   it("round-trips SKILL.md presentation, attachments, and Unix modes", async () => {
-    const asset = file("assets/diagram.bin", Uint8Array.of(0, 255, 32), 0o600);
+    const asset = file("assets/diagram.bin", Uint8Array.of(0, 255, 32));
     const saved = await savedImport(archive(asset, script, md));
     const detail = (await request("GET", `/instructions/${saved.instructionId}`)).json;
     expect(detail.currentVersion.content).toMatchObject({
@@ -200,6 +200,28 @@ describe("untrusted skill archives", () => {
     const result = await upload(archive(...files), {}, true);
     expect(result.status).toBe(400);
     expect(await errorMessage(result)).toContain("SKILL.md");
+  });
+
+  it("normalizes Unix modes to 0o755 / 0o644, stripping setuid, setgid, sticky and extra write bits", async () => {
+    // writeZip normalizes modes itself, so build the untrusted archive with raw attributes.
+    const raw = (mode: number): [Uint8Array, { os: number; attrs: number }] =>
+      [Buffer.from("x"), { os: 3, attrs: (0o100000 | mode) << 16 }];
+    const saved = await savedImport(Buffer.from(zipSync({
+      "SKILL.md": Buffer.from(markdown),
+      "scripts/suid.sh": raw(0o4755),
+      "scripts/sgid.sh": raw(0o2775),
+      "assets/sticky.txt": raw(0o1666),
+      "assets/private.txt": raw(0o600),
+    })));
+    const modes = Object.fromEntries(saved.manifest.map((f: { path: string; mode: number }) => [f.path, f.mode]));
+    expect(modes).toEqual({
+      "assets/private.txt": 0o644,
+      "assets/sticky.txt": 0o644,
+      "scripts/sgid.sh": 0o755,
+      "scripts/suid.sh": 0o755,
+    });
+    const exported = await readZip(await bytes(await exportSkill({ instructionIds: [saved.instructionId] })));
+    for (const f of exported.files) expect([0o644, 0o755]).toContain(f.mode);
   });
 
   it("rejects duplicate paths and file/directory collisions", async () => {

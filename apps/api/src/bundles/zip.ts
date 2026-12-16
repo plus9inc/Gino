@@ -25,12 +25,20 @@ export function writeZip(files: readonly ExportFile[]): Buffer {
     // ZIP's DOS timestamp is encoded in local time.
     entry.mtime = new Date(2000, 0, 1);
     entry.os = 3;
-    entry.attrs = (0o100000 | file.mode) << 16;
+    entry.attrs = (0o100000 | normalizeMode(file.mode)) << 16;
     zip.add(entry);
     entry.push(typeof file.content === "string" ? Buffer.from(file.content) : file.content, true);
   }
   zip.end();
   return Buffer.concat(chunks);
+}
+
+/**
+ * Skill に必要なのは「実行可能かどうか」だけなので、Unix モードは 0o755 / 0o644 に正規化する。
+ * 信頼できない zip の setuid / setgid / sticky や過剰な書き込み権限を保存・Export に持ち込まない。
+ */
+export function normalizeMode(mode: number): number {
+  return mode & 0o100 ? 0o755 : 0o644;
 }
 
 function checkPath(path: string) {
@@ -107,7 +115,7 @@ export async function readZip(bytes: Buffer): Promise<{ files: ZipFile[]; direct
           files.push({
             path: normalized,
             content: Buffer.concat(chunks, size),
-            mode: attributes ? attributes & 0o7777 : 0o644,
+            mode: attributes ? normalizeMode(attributes) : 0o644,
           });
         }
         path = undefined;

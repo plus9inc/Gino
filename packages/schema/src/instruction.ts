@@ -28,7 +28,7 @@ export const InstructionContentSchema = z.object({
     frontmatterOrder: z.array(z.string()).optional(),
     // Imported YAML presentation, used only while it matches the structured values.
     frontmatterSource: z.string().optional(),
-    mode: z.number().int().min(0).max(0o7777).optional(),
+    mode: z.number().int().min(0).max(0o777).optional(),
   }).optional(),
 });
 export type InstructionContent = z.infer<typeof InstructionContentSchema>;
