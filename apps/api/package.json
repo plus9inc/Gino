@@ -20,8 +20,10 @@
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
     "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.2",
     "hono": "^4.13.21",
     "postgres": "^4.1.1",
+    "yauzl": "^3.4.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {

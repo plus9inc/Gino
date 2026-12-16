@@ -42,7 +42,8 @@ export const cleanContent = (c: InstructionContent): InstructionContent => {
       preferredContext: clean(c.activation.preferredContext),
     },
     instructions: clean(c.instructions),
-    body: c.body.replace(/\s+$/, ""),
+    body: c.skill ? c.body : c.body.replace(/\s+$/, ""),
+    ...(c.skill ? { skill: c.skill } : {}),
     tags: clean(c.tags.map((t) => t.toLowerCase())),
   };
 };

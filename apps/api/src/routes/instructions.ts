@@ -40,6 +40,15 @@ export function instructionRoutes(service: InstructionService) {
       const { id, version } = c.req.valid("param");
       return c.json(await service.getVersion(id, version));
     })
+    .get("/:id/versions/:version/bundle", validate("param", IdParam.extend({ version: z.string() })), async (c) => {
+      const { id, version } = c.req.valid("param");
+      if (c.req.query("manifest") === "1") return c.json(await service.bundleInfo(id, version));
+      const result = await service.downloadBundle(id, version);
+      return c.body(new Uint8Array(result.content), 200, {
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="${result.filename}"`,
+      });
+    })
     .get("/:id/diff", validate("param", IdParam), validate("query", DiffQuerySchema), async (c) => {
       const { from, to } = c.req.valid("query");
       return c.json(await service.diff(c.req.valid("param").id, from, to));

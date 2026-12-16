@@ -18,11 +18,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function apiResponse(method: string, path: string, body?: unknown): Promise<Response> {
   const res = await fetch(`${API_BASE_PATH}${path}`, {
     method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined || body instanceof FormData ? undefined : { "content-type": "application/json" },
+    body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
   });
   if (!res.ok) {
     let parsed: ApiErrorBody | null = null;
@@ -33,6 +33,11 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
     }
     throw new ApiError(res.status, parsed);
   }
+  return res;
+}
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await apiResponse(method, path, body);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

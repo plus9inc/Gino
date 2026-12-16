@@ -5,3 +5,4 @@ export * from "./project";
 export * from "./export";
 export * from "./diff";
 export * from "./dashboard";
+export * from "./bundle";

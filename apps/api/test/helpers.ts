@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach } from "vitest";
-import { createApp } from "../src/app";
+import { createApp, type AppOptions } from "../src/app";
 import { createDb } from "../src/db/client";
 
 /** テスト用App。各テスト前に全テーブルをTRUNCATEする。 */
-export function setupTestApp() {
+export function setupTestApp(options: Omit<AppOptions, "db"> = {}) {
   const { db, close } = createDb(process.env.DATABASE_URL!);
-  const app = createApp({ db });
+  const app = createApp({ db, ...options });
 
   beforeEach(async () => {
     await db.execute(sql`truncate table project_instructions, projects, instruction_versions, instructions cascade`);

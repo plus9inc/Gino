@@ -12,7 +12,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import { SCOPES, STATUSES, type InstructionContent } from "@air/schema";
+import { SCOPES, STATUSES, type BundleFile, type InstructionContent } from "@air/schema";
 
 export const scopeEnum = pgEnum("instruction_scope", SCOPES);
 export const statusEnum = pgEnum("instruction_status", STATUSES);
@@ -49,6 +49,16 @@ export const instructionVersions = pgTable(
   },
   (t) => [uniqueIndex("instruction_versions_instruction_version_uq").on(t.instructionId, t.version)],
 );
+
+export const instructionVersionBundles = pgTable("instruction_version_bundles", {
+  versionId: uuid("version_id")
+    .primaryKey()
+    .references(() => instructionVersions.id, { onDelete: "cascade" }),
+  storageKey: text("storage_key").notNull(),
+  size: integer("size").notNull(),
+  manifest: jsonb("manifest").$type<BundleFile[]>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const projects = pgTable("projects", {
   id: uuid("id").primaryKey().defaultRandom(),

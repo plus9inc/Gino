@@ -21,6 +21,15 @@ export const InstructionContentSchema = z.object({
   instructions: StringListSchema,
   body: z.string().default(""),
   tags: TagListSchema,
+  skill: z.object({
+    frontmatter: z.custom<Record<string, unknown>>(
+      (value) => value !== null && typeof value === "object" && !Array.isArray(value),
+    ),
+    frontmatterOrder: z.array(z.string()).optional(),
+    // Imported YAML presentation, used only while it matches the structured values.
+    frontmatterSource: z.string().optional(),
+    mode: z.number().int().min(0).max(0o7777).optional(),
+  }).optional(),
 });
 export type InstructionContent = z.infer<typeof InstructionContentSchema>;
 export type InstructionContentInput = z.input<typeof InstructionContentSchema>;

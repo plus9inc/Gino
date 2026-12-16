@@ -1,5 +1,7 @@
 import { ExportRequestSchema, type ExportRequest, type ExportResult, type InstructionDetail } from "@air/schema";
 import { getExporter, listExporters, type ExportItem } from "@air/exporters";
+import type { BundleStorage } from "../bundles/storage";
+import { readZip, writeZip } from "../bundles/zip";
 import { notFound } from "../errors";
 import type { InstructionRepository } from "../repositories/instruction-repository";
 import type { ProjectService } from "./project-service";
@@ -21,6 +23,7 @@ export class ExportService {
   constructor(
     private readonly instructions: InstructionRepository,
     private readonly projects: ProjectService,
+    private readonly storage: BundleStorage,
   ) {}
 
   formats() {
@@ -32,7 +35,7 @@ export class ExportService {
    * - projectId: Project Profile の有効なInstructionを構成順で出力
    * - instructionIds: 指定順で出力 (projectId と併用時は Profile の後ろに追加)
    */
-  async export(input: ExportRequest): Promise<ExportResult> {
+  async export(input: ExportRequest): Promise<ExportResult | { format: "claude-skill"; filename: string; mimeType: string; zip: Buffer }> {
     const req = ExportRequestSchema.parse(input);
     const ordered: InstructionDetail[] = [];
     let project: { name: string; description: string } | undefined;
@@ -58,7 +61,19 @@ export class ExportService {
       }
     }
 
-    const items = ordered.map(toItem).filter((i): i is ExportItem => i !== null);
-    return getExporter(req.format).export({ project, items });
+    const items: ExportItem[] = [];
+    for (const instruction of ordered) {
+      const item = toItem(instruction);
+      if (!item) continue;
+      if (req.format === "claude-skill") {
+        const bundle = await this.instructions.findBundle(instruction.currentVersion!.id);
+        if (bundle) item.bundle = (await readZip(await this.storage.get(bundle.storageKey))).files;
+      }
+      items.push(item);
+    }
+
+    const result = getExporter(req.format).export({ project, items });
+    if ("content" in result) return result;
+    return { format: "claude-skill", filename: result.filename, mimeType: result.mimeType, zip: writeZip(result.files) };
   }
 }

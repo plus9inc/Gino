@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { QueryState } from "../components/QueryState";
 import { InstructionFilters } from "../features/instruction/InstructionFilters";
+import { SkillImport } from "../features/instruction/SkillImport";
 import { InstructionTable } from "../features/instruction/InstructionTable";
 import { useInstructions } from "../hooks/queries";
 
@@ -31,9 +32,12 @@ export function InstructionListPage() {
     <Stack>
       <Group justify="space-between">
         <Title order={2}>Instructions</Title>
-        <Button component={Link} to="/instructions/new" leftSection={<IconPlus size={16} />}>
-          New Instruction
-        </Button>
+        <Group>
+          <SkillImport />
+          <Button component={Link} to="/instructions/new" leftSection={<IconPlus size={16} />}>
+            New Instruction
+          </Button>
+        </Group>
       </Group>
       <Card withBorder>
         <InstructionFilters value={filters} onChange={onChange} />

@@ -15,6 +15,7 @@ Markdown は正本ではなく Export Format の一つとして扱います。�
 | 変更Diffを確認できる | Version間の Unified Diff と、セクション別 (Activation / Instruction / Body / Tag) Diff |
 | ProjectごとにInstructionをまとめられる | Project Profile (General → Organization → Personal → Project → Experimental、同レイヤー内は priority 順) |
 | MarkdownでExportできる | 単体 / 複数選択 / Project単位で Generic Markdown をプレビュー・コピー・ダウンロード |
+| Claude Skill を管理できる (Phase 1.5) | Skill ZIP のプレビュー付き Import、Version ごとの Bundle 一覧・ダウンロード・Diff、Claude Skill ZIP の Export |
 
 その他: Dashboard (Scope / Status 別件数、最近の変更)、一覧の検索 (Name / Tag / Scope / Project / Status)、Lifecycle (draft → review → published → deprecated → archived)。
 
@@ -27,7 +28,7 @@ apps/
 packages/
 ├── schema/     Zod Schema (Frontend / Backend で共有)
 ├── domain/     SemVer, Diff, Project Profile の合成
-├── exporters/  Exporter インターフェースと MarkdownExporter
+├── exporters/  Exporter インターフェース、Markdown / Claude Skill
 └── shared/     共通型・ユーティリティ
 ```
 
@@ -60,6 +61,9 @@ pnpm dev
 
 環境変数は `apps/api/.env.example` を参照してください (既定値でローカルの PostgreSQL に接続します)。
 
+Bundle ZIP は API サーバーの `apps/api/storage/bundles` に保存されます。`BUNDLE_STORAGE_DIR` で変更できます。
+デプロイ環境では API プロセスが書き込める永続ディレクトリを指定してください。既存のデータベースでは `pnpm db:migrate` を実行して Bundle 用テーブルを作成します。
+
 ## テスト
 
 API のテストは実際の PostgreSQL (`registry_test` データベース) に対して実行します。
@@ -76,6 +80,12 @@ pnpm test
 pnpm typecheck
 ```
 
+実際の Skill を使う往復テストは、`zip` と `unzip` が使える環境で `SKILL_TEST_FIXTURE` に Skill ディレクトリを指定すると実行されます。
+
+```bash
+SKILL_TEST_FIXTURE="$HOME/.agents/skills/pr-diagram" pnpm --filter @air/api test
+```
+
 ## API
 
 Base: `/api/v1`。リクエスト/レスポンスの JSON は camelCase です。
@@ -87,12 +97,14 @@ Base: `/api/v1`。リクエスト/レスポンスの JSON は camelCase です�
 | GET / PUT / DELETE | `/instructions/:id` | 取得 / メタデータ更新 / 削除 |
 | GET / POST | `/instructions/:id/versions` | Version一覧 (SemVer降順) / 新Version作成 (current になる) |
 | GET | `/instructions/:id/versions/:version` | Version取得 (`v1.2.0` / `1.2.0` どちらも可) |
-| GET | `/instructions/:id/diff?from=v1.2.0&to=v1.3.0` | Version間Diff |
+| GET | `/instructions/:id/versions/:version/bundle` | Bundle ZIP をダウンロード。`?manifest=1` でファイル一覧を取得 |
+| GET | `/instructions/:id/diff?from=v1.2.0&to=v1.3.0` | Version間Diff (Bundle のファイル差分を含む) |
+| POST | `/imports/skill` | `multipart/form-data` の `file` に Skill ZIP を指定。`?dryRun=1` は保存せずプレビューを返す。新規は `version` の既定値が `1.0.0`、既存への追加では `version` が必須。`changeSummary` は任意 |
 | GET / POST | `/projects` | Project一覧 / 作成 |
 | GET / PUT / DELETE | `/projects/:id` | 取得 / 更新 / 削除 |
 | GET / POST | `/projects/:id/instructions` | Project Profile 取得 / 紐付け追加・更新 (enabled, priority) |
 | DELETE | `/projects/:id/instructions/:instructionId` | 紐付け解除 |
-| POST | `/exports` | `{ instructionIds?, projectId?, format: "markdown" }`。`?download=1` でファイルとして返す |
+| POST | `/exports` | `{ instructionIds?, projectId?, format: "markdown" \| "claude-skill" }`。Markdown は `?download=1` でファイルを返す。Claude Skill は常に ZIP を返す |
 | GET | `/exports/formats` | 対応Format一覧 |
 | GET | `/dashboard` | 集計 |
 
